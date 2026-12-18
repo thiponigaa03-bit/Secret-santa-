@@ -1,0 +1,35 @@
+{
+  "rules": {
+    "draws": {
+      "secret-santa-wheel": {
+        ".read": true,
+        ".write": "newData.exists()",
+        ".validate": "newData.hasChildren(['remaining', 'revision', 'updatedAt'])",
+        "remaining": {
+          ".validate": "newData.val() is map",
+          "$index": {
+            ".validate": "$index.matches(/^n[0-9]+$/) && newData.isString()"
+          }
+        },
+        "picked": {
+          ".validate": "newData.val() is map",
+          "$index": {
+            ".validate": "$index.matches(/^p[0-9]+$/) && newData.isString()"
+          }
+        },
+        "revision": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "lastPicked": {
+          ".validate": "newData.isString()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
