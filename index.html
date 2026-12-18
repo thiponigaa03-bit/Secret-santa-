@@ -1,68 +1,108 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123b2b">
 <title>Secret Santa Wheel</title>
 <style>
-:root{--red:#a51f32;--green:#176b48;--gold:#e4bd65;--cream:#fff9ed}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Georgia,serif;color:#fff;background:radial-gradient(circle at top,#24583e,#092b20 70%);padding:24px 14px}
-main{max-width:760px;margin:auto}.card{background:var(--cream);color:#27372d;border-radius:24px;padding:24px;box-shadow:0 18px 50px #0005}
-header{text-align:center;margin-bottom:20px}h1{margin:0;color:var(--red);font-size:clamp(2rem,7vw,3.3rem);letter-spacing:2px}header p{color:#59705e;margin:8px 0}
-.layout{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:center}
-textarea{width:100%;min-height:160px;border:1px solid #d9d0bd;border-radius:12px;padding:12px;font:16px Arial;resize:vertical;background:white;color:#26352c}
-button{border:0;border-radius:999px;padding:13px 20px;font-weight:bold;font-size:15px;cursor:pointer}
-.primary{background:var(--green);color:white;width:100%;margin-top:12px}.spin{background:var(--red);color:white;width:100%;font-size:17px;margin-top:15px}.secondary{background:#eee4d2;color:#36483b;margin-top:10px;width:100%}
-.wheel-wrap{position:relative;width:min(100%,320px);margin:auto}.pointer{position:absolute;z-index:2;top:-10px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:17px solid transparent;border-right:17px solid transparent;border-top:32px solid var(--red);filter:drop-shadow(0 2px 2px #0005)}
+:root{color-scheme:dark;--red:#a51f32;--green:#176b48;--gold:#e4bd65;--cream:#fff9ed}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:24px 14px 32px;font-family:Georgia,serif;color:#fff;background:radial-gradient(circle at top,#24583e,#092b20 72%)}
+main{width:min(100%,680px);margin:0 auto}
+header{text-align:center;margin:0 0 18px}
+h1{margin:0;color:#fff6e6;font-size:clamp(2rem,7vw,3.2rem);letter-spacing:2px;text-shadow:0 3px 12px #0004}
+header p{margin:8px 0 0;color:#e9dfc8;font-size:1rem}
+.card{background:var(--cream);color:#27372d;border-radius:24px;padding:clamp(18px,4vw,32px);box-shadow:0 18px 50px #0005}
+.wheel-wrap{position:relative;width:min(100%,500px);margin:0 auto}
+.pointer{position:absolute;z-index:2;top:-8px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-top:34px solid var(--red);filter:drop-shadow(0 2px 2px #0005)}
 canvas{width:100%;height:auto;display:block;filter:drop-shadow(0 8px 12px #0002)}
-.result{text-align:center;min-height:54px;margin-top:12px;font-size:20px;color:var(--red);font-weight:bold}
-.stats{display:flex;justify-content:space-between;gap:10px;color:#647365;font:14px Arial;margin:15px 0}
-.picked{margin-top:20px;border-top:1px solid #e5ddcf;padding-top:14px;font:14px Arial}.picked ul{padding-left:22px;line-height:1.8}
-.note{text-align:center;color:#e9dfc8;font:13px Arial;margin:16px auto;line-height:1.5;max-width:650px}
-@media(max-width:620px){.layout{grid-template-columns:1fr}.card{padding:18px}.wheel-wrap{max-width:290px}}
+.result{min-height:34px;margin:12px 0 2px;text-align:center;color:var(--red);font-size:clamp(1.15rem,4vw,1.5rem);font-weight:bold}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:500px;margin:10px auto 0}
+button{border:0;border-radius:999px;padding:14px 18px;font-weight:bold;font-size:15px;cursor:pointer}
+button:focus-visible{outline:3px solid #d6a94f;outline-offset:3px}
+button:disabled{opacity:.55;cursor:not-allowed}
+.spin{background:var(--red);color:white}
+.reset{background:#eee4d2;color:#36483b}
+@media(max-width:480px){body{padding:18px 10px 24px}.controls{grid-template-columns:1fr}.card{padding:16px}}
 </style>
 </head>
 <body>
 <main>
-<header><h1>🎄 SECRET SANTA 🎅</h1><p>A little Christmas magic for your friends</p></header>
-<section class="card">
-<div class="layout">
-<div>
-<h2>✨ Add your friends</h2>
-<p style="font:14px Arial;color:#667367">Enter one name per line. Each selected name is removed automatically.</p>
-<textarea id="names" placeholder="Pavi&#10;Thibo&#10;Shiru&#10;Adshaya&#10;Akshaya"></textarea>
-<button class="primary" id="start">START / RESET WHEEL</button>
-<div class="stats"><span id="left">0 names left</span><span id="count">0 picked</span></div>
-<div class="picked"><b>🎁 Already picked</b><ul id="history"><li>None yet</li></ul></div>
-</div>
-<div>
-<div class="wheel-wrap"><div class="pointer"></div><canvas id="wheel" width="600" height="600"></canvas></div>
-<div class="result" id="result">Ready to spin?</div>
+<header><h1>🎄 SECRET SANTA 🎅</h1><p>Spin the wheel and see who’s next</p></header>
+<section class="card" aria-label="Secret Santa wheel">
+<div class="wheel-wrap"><div class="pointer" aria-hidden="true"></div><canvas id="wheel" width="600" height="600" aria-label="Secret Santa name wheel"></canvas></div>
+<div class="result" id="result" aria-live="polite">Ready to spin?</div>
+<div class="controls">
 <button class="spin" id="spin">🎅 SPIN THE WHEEL</button>
-<button class="secondary" id="clear">Clear all</button>
-</div>
+<button class="reset" id="reset">↻ RESET WHEEL</button>
 </div>
 </section>
-<p class="note">Tip: Share this page with your group and let one person operate the wheel while everyone watches on a video call. The wheel's picks are stored only in this browser, so use one device for the whole draw.</p>
 </main>
 <script>
-const canvas=document.getElementById('wheel'),ctx=canvas.getContext('2d');
+const canvas=document.getElementById('wheel');
+const ctx=canvas.getContext('2d');
 const colors=['#a51f32','#176b48','#d6a94f','#315b83','#b75d37','#47765a','#8a3150','#c18a35'];
-let names=[],picked=[],angle=0,busy=false;
-const $=id=>document.getElementById(id);
+const originalNames=['Thibo','Pavi','Thukshi','Tharaka','Thameya','Akshaya','Shiru','Adshaya','Lakshana','Chrishmy','sharmitha','shomi','vithu'];
+let names=[...originalNames],angle=0,busy=false;
+const result=document.getElementById('result');
+const spinButton=document.getElementById('spin');
+const resetButton=document.getElementById('reset');
+
 function draw(){
- const n=names.length;ctx.clearRect(0,0,600,600);
- if(!n){ctx.beginPath();ctx.arc(300,300,275,0,Math.PI*2);ctx.fillStyle='#e8dfcf';ctx.fill();ctx.fillStyle='#536456';ctx.font='bold 28px Georgia';ctx.textAlign='center';ctx.fillText('Add names to begin',300,310);return}
- const arc=2*Math.PI/n;
- names.forEach((name,i)=>{let start=angle+i*arc-Math.PI/2;ctx.beginPath();ctx.moveTo(300,300);ctx.arc(300,300,275,start,start+arc);ctx.closePath();ctx.fillStyle=colors[i%colors.length];ctx.fill();ctx.strokeStyle='#fff4df';ctx.lineWidth=4;ctx.stroke();ctx.save();ctx.translate(300,300);ctx.rotate(start+arc/2);ctx.textAlign='right';ctx.fillStyle='white';ctx.font=`bold ${Math.max(15,Math.min(25,230/n))}px Arial`;let label=name.length>17?name.slice(0,15)+'…':name;ctx.fillText(label,245,8);ctx.restore()});
- ctx.beginPath();ctx.arc(300,300,48,0,Math.PI*2);ctx.fillStyle='#fff8e9';ctx.fill();ctx.strokeStyle='#d6a94f';ctx.lineWidth=7;ctx.stroke();ctx.fillStyle='#a51f32';ctx.textAlign='center';ctx.font='bold 22px Georgia';ctx.fillText('SANTA',300,308);
+  const n=names.length;
+  ctx.clearRect(0,0,600,600);
+  if(!n){
+    ctx.beginPath();ctx.arc(300,300,275,0,Math.PI*2);ctx.fillStyle='#e8dfcf';ctx.fill();
+    ctx.fillStyle='#a51f32';ctx.font='bold 28px Georgia';ctx.textAlign='center';
+    ctx.fillText('Everyone is picked!',300,310);
+    return;
+  }
+  const arc=2*Math.PI/n;
+  names.forEach((name,i)=>{
+    const start=angle+i*arc-Math.PI/2;
+    ctx.beginPath();ctx.moveTo(300,300);ctx.arc(300,300,275,start,start+arc);ctx.closePath();
+    ctx.fillStyle=colors[i%colors.length];ctx.fill();
+    ctx.strokeStyle='#fff4df';ctx.lineWidth=4;ctx.stroke();
+    ctx.save();ctx.translate(300,300);ctx.rotate(start+arc/2);
+    ctx.textAlign='right';ctx.fillStyle='white';
+    ctx.font='bold '+Math.max(14,Math.min(24,245/n))+'px Arial';
+    const label=name.length>14?name.slice(0,13)+'…':name;
+    ctx.fillText(label,252,7);ctx.restore();
+  });
+  ctx.beginPath();ctx.arc(300,300,48,0,Math.PI*2);ctx.fillStyle='#fff8e9';ctx.fill();
+  ctx.strokeStyle='#d6a94f';ctx.lineWidth=7;ctx.stroke();
+  ctx.fillStyle='#a51f32';ctx.textAlign='center';ctx.font='bold 22px Georgia';ctx.fillText('SANTA',300,308);
 }
-function update(){ $('left').textContent=names.length+' names left';$('count').textContent=picked.length+' picked';$('history').innerHTML=picked.length?picked.map(x=>'<li>'+escapeHtml(x)+'</li>').join(''):'<li>None yet</li>';draw();$('spin').disabled=busy||!names.length;$('spin').style.opacity=(!names.length||busy)?.55:1;}
-function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-$('start').onclick=()=>{let entries=$('names').value.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);names=[...new Set(entries)];picked=[];angle=0;$('result').textContent=names.length?'Good luck! 🎁': 'Please enter at least one name.';update()};
-$('clear').onclick=()=>{$('names').value='';names=[];picked=[];angle=0;$('result').textContent='Ready to spin?';update()};
-$('spin').onclick=()=>{if(busy||!names.length)return;busy=true;update();const idx=Math.floor(Math.random()*names.length),n=names.length,arc=2*Math.PI/n;const target=-((idx+.5)*arc)+Math.PI/2;let delta=((target-angle)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)+Math.PI*2*6;const start=angle,t0=performance.now(),duration=4200;function frame(now){let t=Math.min(1,(now-t0)/duration),ease=1-Math.pow(1-t,4);angle=start+delta*ease;draw();if(t<1)requestAnimationFrame(frame);else{const chosen=names[idx];names.splice(idx,1);picked.push(chosen);$('result').textContent='🎉 '+chosen+' 🎁';busy=false;update();if(!names.length)$('result').textContent='🎉 Everyone has been picked!'}}requestAnimationFrame(frame)};
-draw();update();
+function update(){
+  draw();
+  spinButton.disabled=busy||!names.length;
+  resetButton.disabled=busy;
+}
+spinButton.addEventListener('click',()=>{
+  if(busy||!names.length)return;
+  busy=true;update();
+  const index=Math.floor(Math.random()*names.length);
+  const arc=2*Math.PI/names.length;
+  const target=-(index+.5)*arc;
+  const delta=((target-angle)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)+Math.PI*2*6;
+  const start=angle,t0=performance.now(),duration=4200;
+  function frame(now){
+    const t=Math.min(1,(now-t0)/duration),ease=1-Math.pow(1-t,4);
+    angle=start+delta*ease;draw();
+    if(t<1){requestAnimationFrame(frame);return;}
+    const chosen=names[index];
+    names.splice(index,1);
+    result.textContent=names.length?'🎉 '+chosen+' is picked! 🎁':'🎉 '+chosen+' is picked! Everyone is done!';
+    busy=false;update();
+  }
+  requestAnimationFrame(frame);
+});
+resetButton.addEventListener('click',()=>{
+  if(busy)return;
+  names=[...originalNames];angle=0;result.textContent='Ready to spin?';update();
+});
+update();
 </script>
 </body>
 </html>
