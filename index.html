@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#123b2b">
 <title>Secret Santa Wheel</title>
 <style>
-:root{color-scheme:dark;--red:#a51f32;--green:#176b48;--gold:#e4bd65;--cream:#fff9ed}
+:root{--red:#a51f32;--green:#176b48;--gold:#e4bd65;--cream:#fff9ed}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;padding:24px 14px 32px;font-family:Georgia,serif;color:#fff;background:radial-gradient(circle at top,#24583e,#092b20 72%)}
 main{width:min(100%,680px);margin:0 auto}
@@ -18,6 +18,7 @@ header p{margin:8px 0 0;color:#e9dfc8;font-size:1rem}
 .pointer{position:absolute;z-index:2;top:-8px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-top:34px solid var(--red);filter:drop-shadow(0 2px 2px #0005)}
 canvas{width:100%;height:auto;display:block;filter:drop-shadow(0 8px 12px #0002)}
 .result{min-height:34px;margin:12px 0 2px;text-align:center;color:var(--red);font-size:clamp(1.15rem,4vw,1.5rem);font-weight:bold}
+.sync-status{min-height:18px;margin:4px 0 0;text-align:center;color:#637365;font:12px Arial,sans-serif}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:500px;margin:10px auto 0}
 button{border:0;border-radius:999px;padding:14px 18px;font-weight:bold;font-size:15px;cursor:pointer}
 button:focus-visible{outline:3px solid #d6a94f;outline-offset:3px}
@@ -33,57 +34,99 @@ button:disabled{opacity:.55;cursor:not-allowed}
 <section class="card" aria-label="Secret Santa wheel">
 <div class="wheel-wrap"><div class="pointer" aria-hidden="true"></div><canvas id="wheel" width="600" height="600" aria-label="Secret Santa name wheel"></canvas></div>
 <div class="result" id="result" aria-live="polite">Ready to spin?</div>
+<div class="sync-status" id="sync-status" aria-live="polite"></div>
 <div class="controls">
 <button class="spin" id="spin">🎅 SPIN THE WHEEL</button>
 <button class="reset" id="reset">↻ RESET WHEEL</button>
 </div>
 </section>
 </main>
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import { getDatabase, ref, onValue, runTransaction } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "YOUR_FIREBASE_API_KEY",
+  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+  databaseURL: "https://YOUR_DATABASE_NAME.REGION.firebasedatabase.app",
+  projectId: "YOUR_PROJECT_ID",
+  appId: "YOUR_FIREBASE_APP_ID"
+};
+const originalNames=['Thibo','Pavi','Thukshi','Tharaka','Thameya','Akshaya','Shiru','Adshaya','Lakshana','Chrishmy','sharmitha','shomi','vithu'];
 const canvas=document.getElementById('wheel');
 const ctx=canvas.getContext('2d');
 const colors=['#a51f32','#176b48','#d6a94f','#315b83','#b75d37','#47765a','#8a3150','#c18a35'];
-const originalNames=['Thibo','Pavi','Thukshi','Tharaka','Thameya','Akshaya','Shiru','Adshaya','Lakshana','Chrishmy','sharmitha','shomi','vithu'];
-let names=[...originalNames],angle=0,busy=false;
 const result=document.getElementById('result');
+const syncStatus=document.getElementById('sync-status');
 const spinButton=document.getElementById('spin');
 const resetButton=document.getElementById('reset');
+const hasFirebaseConfig=Object.values(firebaseConfig).every(value=>value && !value.startsWith('YOUR_'));
+let names=[...originalNames],picked=[],angle=0,busy=false,sharedMode=false;
+let databaseRef=null,stateLoaded=false,stateRevision=-1,pendingRemote=null,lastPicked=null;
 
+function initialState(revision=0){
+  const remaining={};
+  originalNames.forEach((name,index)=>remaining[index]=name);
+  return {remaining,revision,updatedAt:Date.now()};
+}
+function namesFromMap(value){
+  if(Array.isArray(value))return value.filter(name=>typeof name==='string');
+  if(value&&typeof value==='object'){
+    return Object.keys(value).sort((a,b)=>Number(a)-Number(b)).map(key=>value[key]).filter(name=>typeof name==='string');
+  }
+  return [];
+}
 function draw(){
-  const n=names.length;
-  ctx.clearRect(0,0,600,600);
+  const n=names.length;ctx.clearRect(0,0,600,600);
   if(!n){
     ctx.beginPath();ctx.arc(300,300,275,0,Math.PI*2);ctx.fillStyle='#e8dfcf';ctx.fill();
-    ctx.fillStyle='#a51f32';ctx.font='bold 28px Georgia';ctx.textAlign='center';
-    ctx.fillText('Everyone is picked!',300,310);
-    return;
+    ctx.fillStyle='#a51f32';ctx.font='bold 28px Georgia';ctx.textAlign='center';ctx.fillText('Everyone is picked!',300,310);return;
   }
   const arc=2*Math.PI/n;
-  names.forEach((name,i)=>{
-    const start=angle+i*arc-Math.PI/2;
+  names.forEach((name,index)=>{
+    const start=angle+index*arc-Math.PI/2;
     ctx.beginPath();ctx.moveTo(300,300);ctx.arc(300,300,275,start,start+arc);ctx.closePath();
-    ctx.fillStyle=colors[i%colors.length];ctx.fill();
-    ctx.strokeStyle='#fff4df';ctx.lineWidth=4;ctx.stroke();
-    ctx.save();ctx.translate(300,300);ctx.rotate(start+arc/2);
-    ctx.textAlign='right';ctx.fillStyle='white';
+    ctx.fillStyle=colors[index%colors.length];ctx.fill();ctx.strokeStyle='#fff4df';ctx.lineWidth=4;ctx.stroke();
+    ctx.save();ctx.translate(300,300);ctx.rotate(start+arc/2);ctx.textAlign='right';ctx.fillStyle='white';
     ctx.font='bold '+Math.max(14,Math.min(24,245/n))+'px Arial';
-    const label=name.length>14?name.slice(0,13)+'…':name;
-    ctx.fillText(label,252,7);ctx.restore();
+    ctx.fillText(name.length>14?name.slice(0,13)+'…':name,252,7);ctx.restore();
   });
   ctx.beginPath();ctx.arc(300,300,48,0,Math.PI*2);ctx.fillStyle='#fff8e9';ctx.fill();
-  ctx.strokeStyle='#d6a94f';ctx.lineWidth=7;ctx.stroke();
-  ctx.fillStyle='#a51f32';ctx.textAlign='center';ctx.font='bold 22px Georgia';ctx.fillText('SANTA',300,308);
+  ctx.strokeStyle='#d6a94f';ctx.lineWidth=7;ctx.stroke();ctx.fillStyle='#a51f32';
+  ctx.textAlign='center';ctx.font='bold 22px Georgia';ctx.fillText('SANTA',300,308);
 }
-function update(){
+function updateControls(){
   draw();
-  spinButton.disabled=busy||!names.length;
-  resetButton.disabled=busy;
+  spinButton.disabled=busy||!names.length||(sharedMode&&!stateLoaded);
+  resetButton.disabled=busy||(sharedMode&&!stateLoaded);
 }
-spinButton.addEventListener('click',()=>{
-  if(busy||!names.length)return;
-  busy=true;update();
-  const index=Math.floor(Math.random()*names.length);
-  const arc=2*Math.PI/names.length;
+function showResult(){
+  result.textContent=names.length===0
+    ? (lastPicked?'🎉 '+lastPicked+' is picked! Everyone is done!':'🎉 Everyone is picked!')
+    : (lastPicked?'🎉 '+lastPicked+' is picked! 🎁':'Ready to spin?');
+}
+function applyRemoteState(state,force=false){
+  if(!state||!state.remaining||typeof state.revision!=='number')return;
+  if(busy&&!force){
+    if(!pendingRemote||state.revision>pendingRemote.revision)pendingRemote=state;
+    return;
+  }
+  if(state.revision<stateRevision)return;
+  stateRevision=state.revision;
+  names=namesFromMap(state.remaining);
+  picked=Array.isArray(state.picked)?state.picked:[];
+  lastPicked=typeof state.lastPicked==='string'?state.lastPicked:null;
+  stateLoaded=true;showResult();updateControls();
+}
+function finishSharedSpin(resultState){
+  const latest=pendingRemote&&pendingRemote.revision>resultState.revision?pendingRemote:resultState;
+  pendingRemote=null;busy=false;applyRemoteState(latest,true);
+}
+function animatePick(chosen,beforeNames,onFinish){
+  const index=beforeNames.indexOf(chosen);
+  if(index<0){onFinish();return;}
+  names=[...beforeNames];draw();
+  const arc=2*Math.PI/beforeNames.length;
   const target=-(index+.5)*arc;
   const delta=((target-angle)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)+Math.PI*2*6;
   const start=angle,t0=performance.now(),duration=4200;
@@ -91,18 +134,105 @@ spinButton.addEventListener('click',()=>{
     const t=Math.min(1,(now-t0)/duration),ease=1-Math.pow(1-t,4);
     angle=start+delta*ease;draw();
     if(t<1){requestAnimationFrame(frame);return;}
-    const chosen=names[index];
-    names.splice(index,1);
-    result.textContent=names.length?'🎉 '+chosen+' is picked! 🎁':'🎉 '+chosen+' is picked! Everyone is done!';
-    busy=false;update();
+    angle=target;onFinish();
   }
   requestAnimationFrame(frame);
-});
-resetButton.addEventListener('click',()=>{
+}
+async function spinLocal(){
+  if(busy||!names.length)return;
+  busy=true;updateControls();
+  const before=[...names],index=Math.floor(Math.random()*before.length),chosen=before[index];
+  const remaining=[...before];remaining.splice(index,1);
+  const next={remaining,picked:[...picked,chosen],revision:stateRevision+1,lastPicked:chosen};
+  animatePick(chosen,before,()=>{
+    busy=false;names=next.remaining;picked=next.picked;lastPicked=chosen;
+    showResult();updateControls();
+  });
+}
+async function spinShared(){
+  if(busy||!stateLoaded||!names.length)return;
+  busy=true;pendingRemote=null;result.textContent='Spinning…';updateControls();
+  let beforeNames=[...names];
+  try{
+    const transaction=await runTransaction(databaseRef,current=>{
+      const state=current||initialState();
+      const entries=Object.entries(state.remaining||{}).filter(([,name])=>typeof name==='string').sort((a,b)=>Number(a[0].slice(1))-Number(b[0].slice(1)));
+      if(!entries.length)return;
+      beforeNames=entries.map(([,name])=>name);
+      const index=Math.floor(Math.random()*entries.length);
+      const [key,chosen]=entries[index];
+      const remaining={...(state.remaining||{})};delete remaining[key];
+      const pickedState={...(state.picked||{})};
+      pickedState['p'+String(state.revision||0)]=chosen;
+      return {...state,remaining,picked:pickedState,lastPicked:chosen,revision:(Number(state.revision)||0)+1,updatedAt:Date.now()};
+    },{applyLocally:false});
+    if(!transaction.committed){
+      busy=false;pendingRemote=null;applyRemoteState(transaction.snapshot.val()||initialState(),true);return;
+    }
+    const next=transaction.snapshot.val();
+    const chosen=next.lastPicked;
+    animatePick(chosen,beforeNames,()=>finishSharedSpin(next));
+  }catch(error){
+    busy=false;pendingRemote=null;
+    syncStatus.textContent='Could not sync. Check the Firebase setup and try again.';
+    result.textContent='The shared spin could not be saved. Please try again.';
+    updateControls();
+  }
+}
+async function resetWheel(){
   if(busy)return;
-  names=[...originalNames];angle=0;result.textContent='Ready to spin?';update();
-});
-update();
+  if(!sharedMode){
+    names=[...originalNames];picked=[];lastPicked=null;angle=0;
+    result.textContent='Ready to spin?';updateControls();return;
+  }
+  if(!stateLoaded)return;
+  busy=true;pendingRemote=null;result.textContent='Resetting shared wheel…';updateControls();
+  try{
+    const transaction=await runTransaction(databaseRef,current=>initialState((Number(current?.revision)||0)+1),{applyLocally:false});
+    if(transaction.committed)finishSharedSpin(transaction.snapshot.val());
+    else{busy=false;applyRemoteState(transaction.snapshot.val()||initialState(),true);}
+  }catch(error){
+    busy=false;syncStatus.textContent='Could not sync. Check the Firebase setup and try again.';
+    result.textContent='The shared reset could not be saved. Please try again.';
+    updateControls();
+  }
+}
+spinButton.addEventListener('click',()=>sharedMode?spinShared():spinLocal());
+resetButton.addEventListener('click',resetWheel);
+
+function startSharedDraw(){
+  try{
+    const app=initializeApp(firebaseConfig);
+    const database=getDatabase(app);
+    databaseRef=ref(database,'draws/secret-santa-wheel');
+    sharedMode=true;
+    syncStatus.textContent='Connecting shared wheel…';
+    updateControls();
+    let initializing=false;
+    onValue(databaseRef,snapshot=>{
+      if(!snapshot.exists()){
+        if(!initializing){
+          initializing=true;
+          runTransaction(databaseRef,current=>current||initialState(),{applyLocally:false})
+            .catch(()=>{syncStatus.textContent='Could not connect. Check the Firebase database rules.';})
+            .finally(()=>{initializing=false;});
+        }
+        return;
+      }
+      applyRemoteState(snapshot.val());
+      syncStatus.textContent='Shared wheel connected — picks sync across devices.';
+    },error=>{
+      stateLoaded=false;syncStatus.textContent='Could not connect. Check the Firebase database rules.';
+      result.textContent='Shared sync is unavailable. Check the setup and reload.';
+      updateControls();
+    });
+  }catch(error){
+    syncStatus.textContent='Firebase configuration is invalid. Check the setup guide.';
+  }
+}
+if(hasFirebaseConfig)startSharedDraw();
+else syncStatus.textContent='This phone only — finish Firebase setup to sync picks across devices.';
+updateControls();
 </script>
 </body>
 </html>
