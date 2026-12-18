@@ -18,6 +18,11 @@ header p{margin:8px 0 0;color:#e9dfc8;font-size:1rem}
 .pointer{position:absolute;z-index:2;top:-8px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:18px solid transparent;border-right:18px solid transparent;border-top:34px solid var(--red);filter:drop-shadow(0 2px 2px #0005)}
 canvas{width:100%;height:auto;display:block;filter:drop-shadow(0 8px 12px #0002)}
 .result{min-height:34px;margin:12px 0 2px;text-align:center;color:var(--red);font-size:clamp(1.15rem,4vw,1.5rem);font-weight:bold}
+.history{max-width:500px;margin:16px auto 0;padding-top:14px;border-top:1px solid #e5ddcf;color:#27372d}
+.history h2{margin:0 0 10px;text-align:center;color:var(--green);font-size:1.1rem}
+.history-list{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:1fr 1fr;gap:7px;font:14px Arial,sans-serif}
+.history-list li{padding:9px 10px;border-radius:9px;background:#f2eadb}
+.history-list .empty{grid-column:1/-1;text-align:center;background:transparent;color:#69776a}
 .sync-status{min-height:18px;margin:4px 0 0;text-align:center;color:#637365;font:12px Arial,sans-serif}
 .controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:500px;margin:10px auto 0}
 button{border:0;border-radius:999px;padding:14px 18px;font-weight:bold;font-size:15px;cursor:pointer}
@@ -34,6 +39,10 @@ button:disabled{opacity:.55;cursor:not-allowed}
 <section class="card" aria-label="Secret Santa wheel">
 <div class="wheel-wrap"><div class="pointer" aria-hidden="true"></div><canvas id="wheel" width="600" height="600" aria-label="Secret Santa name wheel"></canvas></div>
 <div class="result" id="result" aria-live="polite">Ready to spin?</div>
+<section class="history" aria-label="Draw order">
+<h2>🎁 Picks in order</h2>
+<ol class="history-list" id="history"><li class="empty">No names picked yet</li></ol>
+</section>
 <div class="sync-status" id="sync-status" aria-live="polite"></div>
 <div class="controls">
 <button class="spin" id="spin">🎅 SPIN THE WHEEL</button>
@@ -60,21 +69,39 @@ const result=document.getElementById('result');
 const syncStatus=document.getElementById('sync-status');
 const spinButton=document.getElementById('spin');
 const resetButton=document.getElementById('reset');
+const historyList=document.getElementById('history');
 const hasFirebaseConfig=Object.values(firebaseConfig).every(value=>value && !value.startsWith('YOUR_'));
 let names=[...originalNames],picked=[],angle=0,busy=false,sharedMode=false;
 let databaseRef=null,stateLoaded=false,stateRevision=-1,pendingRemote=null,lastPicked=null;
 
 function initialState(revision=0){
   const remaining={};
-  originalNames.forEach((name,index)=>remaining[index]=name);
+  originalNames.forEach((name,index)=>remaining['n'+index]=name);
   return {remaining,revision,updatedAt:Date.now()};
 }
-function namesFromMap(value){
+function orderedValues(value,prefix){
   if(Array.isArray(value))return value.filter(name=>typeof name==='string');
   if(value&&typeof value==='object'){
-    return Object.keys(value).sort((a,b)=>Number(a)-Number(b)).map(key=>value[key]).filter(name=>typeof name==='string');
+    return Object.keys(value).filter(key=>key.startsWith(prefix))
+      .sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)))
+      .map(key=>value[key]).filter(name=>typeof name==='string');
   }
   return [];
+}
+function namesFromMap(value){return orderedValues(value,'n');}
+function pickedFromMap(value){return orderedValues(value,'p');}
+function ordinal(number){
+  const lastTwo=number%100;
+  if(lastTwo>=11&&lastTwo<=13)return number+'th';
+  return number+({1:'st',2:'nd',3:'rd'}[number%10]||'th');
+}
+function escapeHtml(value){
+  return value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+function renderHistory(){
+  historyList.innerHTML=picked.length
+    ? picked.map((name,index)=>'<li>'+ordinal(index+1)+' person selected: <b>'+escapeHtml(name)+'</b></li>').join('')
+    : '<li class="empty">No names picked yet</li>';
 }
 function draw(){
   const n=names.length;ctx.clearRect(0,0,600,600);
@@ -96,7 +123,7 @@ function draw(){
   ctx.textAlign='center';ctx.font='bold 22px Georgia';ctx.fillText('SANTA',300,308);
 }
 function updateControls(){
-  draw();
+  draw();renderHistory();
   spinButton.disabled=busy||!names.length||(sharedMode&&!stateLoaded);
   resetButton.disabled=busy||(sharedMode&&!stateLoaded);
 }
@@ -114,7 +141,7 @@ function applyRemoteState(state,force=false){
   if(state.revision<stateRevision)return;
   stateRevision=state.revision;
   names=namesFromMap(state.remaining);
-  picked=Array.isArray(state.picked)?state.picked:[];
+  picked=pickedFromMap(state.picked);
   lastPicked=typeof state.lastPicked==='string'?state.lastPicked:null;
   stateLoaded=true;showResult();updateControls();
 }
